@@ -196,11 +196,7 @@
                             <td>@monthDisplay</td>
                             <td style="color:var(--text-3)">@(bill.BillingType ?? "—")</td>
                             <td style="font-weight:600">₱ @bill.BilledAmount.ToString("N2")</td>
-                            <td>@(bill.ORNumber ?? "—")
-                                @if (isPaid)
-                                {
-                                    <button class="action-btn btn-edit" style="height:22px;padding:0 7px;font-size:10px;margin-left:4px" onclick="openEditOR(@bill.MonthlyBillID, '@billNo', '@monthDisplay', '@(bill.ORNumber?.Replace("'", "\\'") ?? "")')">✎</button>
-                                }</td>
+                            <td>@(bill.ORNumber ?? "—")</td>
                             <td style="color:var(--text-3)">@(bill.PaidAt?.ToString("MMM dd, yyyy") ?? "—")</td>
                             <td>
                                 @if (isPaid)
@@ -213,7 +209,7 @@
                                 }
                             </td>
                             <td style="white-space:nowrap">
-                                <button class="action-btn btn-edit" onclick="openEditAmount(@bill.MonthlyBillID, '@billNo', '@monthDisplay', @bill.BilledAmount)">
+                                <button class="action-btn btn-edit" onclick="openEditBill(@bill.MonthlyBillID, '@billNo', '@monthDisplay', @bill.BilledAmount, '@(bill.ORNumber?.Replace("'", "\\'") ?? "")', @(isPaid ? "true" : "false"))" title="Edit Bill">
                                     <span class="btn-icon">✎</span>
                                 </button>
                                 @if (!isPaid)
@@ -269,44 +265,27 @@
     </div>
 </div>
 
-<!-- Edit Amount Modal -->
-<div class="modal-overlay" id="modal-edit-amount">
+<!-- Edit Bill Modal -->
+<div class="modal-overlay" id="modal-edit-bill">
     <div class="modal" style="max-width:420px">
-        <div class="modal-title">Edit Bill Amount</div>
-        <div class="modal-sub">Update the billed amount for this month.</div>
-        <input type="hidden" id="edit-amount-bill-id" />
+        <div class="modal-title">Edit Bill</div>
+        <div class="modal-sub">Update the billed amount and OR number for this bill.</div>
+        <input type="hidden" id="edit-bill-id" />
         <div class="form-group">
             <label class="form-label">Bill</label>
-            <input type="text" class="form-input" id="edit-amount-display" readonly />
+            <input type="text" class="form-input" id="edit-bill-display" readonly />
         </div>
         <div class="form-group">
             <label class="form-label">Amount (₱) *</label>
-            <input type="number" class="form-input" id="edit-amount-value" step="0.01" placeholder="0.00" />
+            <input type="number" class="form-input" id="edit-bill-amount" step="0.01" placeholder="0.00" />
         </div>
-        <div class="modal-actions">
-            <button class="btn-secondary" onclick="closeModal('modal-edit-amount')">Cancel</button>
-            <button class="btn-primary" onclick="confirmEditAmount()">Save Amount</button>
-        </div>
-    </div>
-</div>
-
-<!-- Edit OR Modal -->
-<div class="modal-overlay" id="modal-edit-or">
-    <div class="modal" style="max-width:420px">
-        <div class="modal-title">Edit OR Number</div>
-        <div class="modal-sub">Update the Official Receipt number for this bill.</div>
-        <input type="hidden" id="edit-or-bill-id" />
-        <div class="form-group">
-            <label class="form-label">Bill</label>
-            <input type="text" class="form-input" id="edit-or-display" readonly />
-        </div>
-        <div class="form-group">
+        <div class="form-group" id="edit-bill-or-group" style="display:none">
             <label class="form-label">OR Number *</label>
-            <input type="text" class="form-input" id="edit-or-value" placeholder="e.g. OR-00200" />
+            <input type="text" class="form-input" id="edit-bill-or" placeholder="e.g. OR-00200" />
         </div>
         <div class="modal-actions">
-            <button class="btn-secondary" onclick="closeModal('modal-edit-or')">Cancel</button>
-            <button class="btn-primary" onclick="confirmEditOR()">Save OR</button>
+            <button class="btn-secondary" onclick="closeModal('modal-edit-bill')">Cancel</button>
+            <button class="btn-primary" onclick="confirmEditBill()">Save Changes</button>
         </div>
     </div>
 </div>
@@ -476,61 +455,59 @@ async function deleteBill(billID, billNo, month) {
     } catch { showToast('Error.', true); }
 }
 
-function openEditAmount(billID, billNo, month, currentAmount) {
-    document.getElementById('edit-amount-bill-id').value = billID;
-    document.getElementById('edit-amount-display').value = billNo + ' — ' + month;
-    document.getElementById('edit-amount-value').value   = currentAmount;
-    openModal('modal-edit-amount');
+function openEditBill(billID, billNo, month, currentAmount, currentOR, isPaid) {
+    document.getElementById('edit-bill-id').value      = billID;
+    document.getElementById('edit-bill-display').value = billNo + ' — ' + month;
+    document.getElementById('edit-bill-amount').value  = currentAmount;
+    document.getElementById('edit-bill-or').value      = currentOR;
+    document.getElementById('edit-bill-or-group').style.display = isPaid ? '' : 'none';
+    openModal('modal-edit-bill');
 }
 
-async function confirmEditAmount() {
-    const billID = document.getElementById('edit-amount-bill-id').value;
-    const amount = parseFloat(document.getElementById('edit-amount-value').value) || 0;
+async function confirmEditBill(confirmDuplicate = false) {
+    const billID   = document.getElementById('edit-bill-id').value;
+    const amount   = parseFloat(document.getElementById('edit-bill-amount').value) || 0;
+    const editOR   = document.getElementById('edit-bill-or-group').style.display !== 'none';
+    const orNumber = document.getElementById('edit-bill-or').value.trim();
     if (amount <= 0) { showToast('Please enter a valid amount.', true); return; }
+    if (editOR && !orNumber) { showToast('Please enter an OR number.', true); return; }
     const token = document.querySelector('input[name=__RequestVerificationToken]');
     try {
-        const res    = await fetch('/LongTermTenant/UpdateBillAmount', {
+        const res          = await fetch('/LongTermTenant/UpdateBillAmount', {
             method: 'POST',
             headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'RequestVerificationToken': token ? token.value : '' },
             body: new URLSearchParams({ BillID: billID, BilledAmount: amount })
         });
-        const result = await res.json();
-        if (result.success) { closeModal('modal-edit-amount'); showToast('Amount updated!'); setTimeout(() => window.location.reload(), 1200); }
-        else { showToast(result.message || 'Failed.', true); }
-    } catch { showToast('Error.', true); }
-}
+        const amountResult = await res.json();
+        if (!amountResult.success) { showToast(amountResult.message || 'Failed.', true); return; }
 
-function openEditOR(billID, billNo, month, currentOR) {
-    document.getElementById('edit-or-bill-id').value = billID;
-    document.getElementById('edit-or-display').value = billNo + ' — ' + month;
-    document.getElementById('edit-or-value').value   = currentOR;
-    openModal('modal-edit-or');
-}
+        if (editOR) {
+            const params = { BillID: billID, ORNumber: orNumber };
+            if (confirmDuplicate) params.ConfirmDuplicate = true;
 
-async function confirmEditOR(confirmDuplicate = false) {
-    const billID   = document.getElementById('edit-or-bill-id').value;
-    const orNumber = document.getElementById('edit-or-value').value.trim();
-    if (!orNumber) { showToast('Please enter an OR number.', true); return; }
-    const token = document.querySelector('input[name=__RequestVerificationToken]');
-    try {
-        const params = { BillID: billID, ORNumber: orNumber };
-        if (confirmDuplicate) params.ConfirmDuplicate = true;
-
-        const res    = await fetch('/LongTermTenant/UpdateOR', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'RequestVerificationToken': token ? token.value : '' },
-            body: new URLSearchParams(params)
-        });
-        const result = await res.json();
-        if (result.success) { closeModal('modal-edit-or'); showToast('OR number updated!'); setTimeout(() => window.location.reload(), 1200); }
-        else if (result.isDuplicate) {
-            const proceed = await UI.confirm(
-                result.message,
-                { title: 'Duplicate OR Number', type: 'warning', confirmText: 'Continue Anyway', cancelText: 'Cancel', danger: true }
-            );
-            if (proceed) await confirmEditOR(true);
+            const orRes    = await fetch('/LongTermTenant/UpdateOR', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'RequestVerificationToken': token ? token.value : '' },
+                body: new URLSearchParams(params)
+            });
+            const orResult = await orRes.json();
+            if (!orResult.success) {
+                if (orResult.isDuplicate) {
+                    const proceed = await UI.confirm(
+                        orResult.message,
+                        { title: 'Duplicate OR Number', type: 'warning', confirmText: 'Continue Anyway', cancelText: 'Cancel', danger: true }
+                    );
+                    if (proceed) await confirmEditBill(true);
+                    return;
+                }
+                showToast(orResult.message || 'Failed.', true);
+                return;
+            }
         }
-        else { showToast(result.message || 'Failed.', true); }
+
+        closeModal('modal-edit-bill');
+        showToast('Bill updated!');
+        setTimeout(() => window.location.reload(), 1200);
     } catch { showToast('Error.', true); }
 }
 
@@ -557,7 +534,7 @@ async function submitAddBill() {
 }
 
 document.addEventListener('DOMContentLoaded', function() {
-    ['modal-mark-paid', 'modal-add-bill', 'modal-edit-amount', 'modal-edit-or'].forEach(id => {
+    ['modal-mark-paid', 'modal-add-bill', 'modal-edit-bill'].forEach(id => {
         const el = document.getElementById(id);
         if (el) el.addEventListener('click', function(e) { if (e.target === this) closeModal(id); });
     });
